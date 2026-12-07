@@ -26,6 +26,7 @@ By default, it uses the free tier from [exchangerate-api.com](https://www.exchan
     -   [Refreshing Rates](#refreshing-rates)
 -   [Providers](#providers)
     -   [ExchangeRate-Api.com](#exchangerate-apicom)
+    -   [Frankfurter](#frankfurter)
     -   [Custom Client](#custom-client)
 -   [Caching & Rate Limiting](#caching--rate-limiting)
 -   [Testing](#testing)
@@ -39,12 +40,12 @@ By default, it uses the free tier from [exchangerate-api.com](https://www.exchan
 
 ## Features
 
--   Retrieve latest exchange rates for any base currency.
--   Retrieve historical exchange rates for a specific date.
+-   Retrieve latest and historical exchange rates for any base currency.
+-   Ships with built-in clients for [ExchangeRate-API](https://www.exchangerate-api.com/) and [Frankfurter](https://frankfurter.dev).
 -   Convert `Money` instances between currencies with high precision using [`brick/money`](https://github.com/brick/money).
 -   Validate money amounts with optional currency-aware minimum and maximum bounds.
--   Built-in caching and optional rate limiting to keep API usage under control.
--   Swap the default provider with a custom implementation via a simple interface.
+-   Built on Laravel's HTTP client, cache, and rate limiter — no extra HTTP dependencies.
+-   Build custom providers easily by extending `HttpForexClient` or implementing `ForexClient`.
 
 ---
 
@@ -120,7 +121,10 @@ return [
 
 | Variable | Description |
 | --- | --- |
-| `EXCHANGE_RATE_API_TOKEN` | Your API token when using the paid `exchangerate-api.com` connector. |
+| `EXCHANGE_RATE_API_TOKEN` | Your API token when using `ExchangeRateApiConnector`. |
+| `EXCHANGE_RATE_API_BASE_URL` | Optional base URL override for `ExchangeRateApiConnector`. |
+| `EXCHANGE_RATE_API_FREE_BASE_URL` | Optional base URL override for `ExchangeRateApiFreeConnector`. |
+| `FRANKFURTER_BASE_URL` | Optional base URL override for `FrankfurterClient` (useful when self-hosting). |
 | `FOREX_CACHE_DRIVER` | The cache store used for Forex responses. |
 | `FOREX_RATE_LIMIT_DRIVER` | The cache store used for rate limiting. |
 
@@ -234,14 +238,16 @@ Forex::refreshRates(Carbon::create(2022, 4, 25), 'USD');
 
 ## Providers
 
+All built-in clients extend `HttpForexClient` and use Laravel's HTTP client, cache, and rate limiter.
+
 ### ExchangeRate-Api.com
 
-The package ships with two ready-to-use connectors for [exchangerate-api.com](https://www.exchangerate-api.com/):
+The package ships with two clients for [exchangerate-api.com](https://www.exchangerate-api.com/):
 
 -   `ExchangeRateApiFreeConnector` — uses the free public endpoint. Rates are updated once a day and historical data is not supported.
 -   `ExchangeRateApiConnector` — uses the authenticated v6 API. Requires a token and supports historical rates.
 
-To use the paid connector, update your config:
+To use the paid client, update your config:
 
 ```php
 use Elegantly\Forex\Integrations\ExchangeRateApi\ExchangeRateApiConnector;
@@ -259,7 +265,7 @@ EXCHANGE_RATE_API_TOKEN=your-api-token
 
 [Frankfurter](https://frankfurter.dev) is a free, open-source API that publishes reference rates from central banks and other official sources. It needs no API key and supports both latest and historical rates.
 
--   `FrankfurterClient` — uses Laravel's HTTP client against the Frankfurter v2 API. A historical date that falls on a weekend or holiday returns the last published rate.
+-   `FrankfurterClient` — queries the Frankfurter v2 API. A historical date that falls on a weekend or holiday returns the last published rate.
 
 To use it, update your config:
 
@@ -302,7 +308,7 @@ class MyCustomForexClient extends HttpForexClient
 }
 ```
 
-Or implement the `ForexClient` interface directly if you don't need the built-in HTTP client.
+Override `request()` if you need to add authentication headers, timeouts, or retries. You can also implement the `ForexClient` interface directly if you don't need the built-in HTTP client.
 
 Then set it as the active client:
 
@@ -314,12 +320,12 @@ Then set it as the active client:
 
 ## Caching & Rate Limiting
 
-The package caches responses and can rate-limit requests to reduce API calls and avoid hitting provider limits. Built-in clients extend `HttpForexClient` and use Laravel's HTTP client, cache, and rate limiter directly.
+`HttpForexClient` uses Laravel's cache and rate limiter to reduce API calls and avoid hitting provider limits:
 
--   **Caching** is enabled by default and stores responses for the configured `expiry_seconds`.
--   **Rate limiting** is disabled by default. Enable it to throttle requests to one per `every_seconds` interval.
+-   **Caching** is enabled by default and stores responses for the configured `expiry_seconds`. Failed requests are never cached.
+-   **Rate limiting** is disabled by default. When enabled, outgoing requests are throttled to one per `every_seconds` interval (cached responses do not count against the limit). Exceeding the limit throws `Elegantly\Forex\Exceptions\RateLimitExceededException` with `$client` and `$retryAfter` properties.
 
-Both features use the cache store configured in `forex.php`.
+Both features use the cache stores configured in `config/forex.php`.
 
 ---
 
