@@ -30,10 +30,14 @@ return [
 
     'clients' => [
         'exchange-rate-api' => [
+            'base_url' => env('EXCHANGE_RATE_API_BASE_URL'),
             'token' => env('EXCHANGE_RATE_API_TOKEN'),
         ],
+        'exchange-rate-api-free' => [
+            'base_url' => env('EXCHANGE_RATE_API_FREE_BASE_URL'),
+        ],
         'frankfurter' => [
-            'base_url' => env('FRANKFURTER_BASE_URL', 'https://api.frankfurter.dev/v2'),
+            'base_url' => env('FRANKFURTER_BASE_URL'),
         ],
     ],
 

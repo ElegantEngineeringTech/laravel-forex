@@ -5,107 +5,78 @@ declare(strict_types=1);
 namespace Elegantly\Forex\Integrations\ExchangeRateApi;
 
 use Carbon\CarbonInterface;
-use Elegantly\Forex\ForexClient;
-use Elegantly\Forex\Integrations\ExchangeRateApi\Requests\HistoryRequest;
-use Elegantly\Forex\Integrations\ExchangeRateApiFree\Requests\LatestRequest;
-use Illuminate\Support\Facades\Cache;
-use Saloon\CachePlugin\Contracts\Cacheable;
-use Saloon\CachePlugin\Contracts\Driver;
-use Saloon\CachePlugin\Drivers\LaravelCacheDriver;
-use Saloon\CachePlugin\Traits\HasCaching;
-use Saloon\Http\Auth\TokenAuthenticator;
-use Saloon\Http\Connector;
-use Saloon\RateLimitPlugin\Contracts\RateLimitStore;
-use Saloon\RateLimitPlugin\Limit;
-use Saloon\RateLimitPlugin\Stores\LaravelCacheStore;
-use Saloon\RateLimitPlugin\Traits\HasRateLimits;
-use Saloon\Traits\Plugins\AlwaysThrowOnErrors;
+use Elegantly\Forex\Integrations\HttpForexClient;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Config;
+use Override;
 
 /**
- * Free exchange rate values updated once a day
+ * Authenticated exchange rate API supporting latest and historical rates.
  *
  * @see https://www.exchangerate-api.com/docs/overview
  */
-class ExchangeRateApiConnector extends Connector implements Cacheable, ForexClient
+class ExchangeRateApiConnector extends HttpForexClient
 {
-    use AlwaysThrowOnErrors;
-    use HasCaching;
-    use HasRateLimits;
+    public const string DEFAULT_BASE_URL = 'https://v6.exchangerate-api.com/v6';
 
     public readonly string $token;
 
     public function __construct(
         ?string $token = null,
+        ?string $baseUrl = null,
         ?bool $cachingEnabled = null,
         ?bool $rateLimitingEnabled = null,
     ) {
-        // @phpstan-ignore-next-line
-        $this->token = $token ?? config('forex.clients.exchange-rate-api.token');
-        $this->cachingEnabled = $cachingEnabled ?? (bool) config('forex.cache.enabled', true);
-        $this->rateLimitingEnabled = $rateLimitingEnabled ?? (bool) config('forex.rate_limit.enabled', false);
+        $configuredBaseUrl = Config::get('forex.clients.exchange-rate-api.base_url');
+
+        parent::__construct(
+            baseUrl: $baseUrl ?: $configuredBaseUrl ?: static::DEFAULT_BASE_URL,
+            cachingEnabled: $cachingEnabled,
+            rateLimitingEnabled: $rateLimitingEnabled,
+        );
+
+        $this->token = $token ?? Config::string('forex.clients.exchange-rate-api.token');
     }
 
-    public function resolveBaseUrl(): string
+    #[Override]
+    protected function request(): PendingRequest
     {
-        return 'https://v6.exchangerate-api.com/v6/';
+        return parent::request()->withToken($this->token);
     }
 
-    protected function defaultAuth(): TokenAuthenticator
+    #[Override]
+    protected function fetchLatest(string $currency): array
     {
-        return new TokenAuthenticator($this->token);
+        return $this->parseRates(
+            $this->request()->get("latest/{$currency}")->json('conversion_rates')
+        );
     }
 
-    protected function defaultHeaders(): array
+    #[Override]
+    protected function fetchRates(CarbonInterface $date, string $currency): array
     {
-        return [
-            'Accept' => 'application/json',
-            'Content-Type' => 'application/json',
-        ];
+        return $this->parseRates(
+            $this->request()->get("history/{$currency}/{$date->year}/{$date->month}/{$date->day}")->json('conversion_rates')
+        );
     }
 
-    public function resolveCacheDriver(): Driver
+    /**
+     * @return array<string, int|float>
+     */
+    protected function parseRates(mixed $data): array
     {
-        /** @var string $name */
-        $name = config('forex.cache.driver', 'file');
+        if (! is_array($data)) {
+            return [];
+        }
 
-        return new LaravelCacheDriver(Cache::store($name));
-    }
+        $rates = [];
 
-    public function cacheExpiryInSeconds(): int
-    {
-        /** @var int $seconds */
-        $seconds = config('forex.cache.expiry_seconds', 86_400);
+        foreach ($data as $quote => $rate) {
+            if (is_string($quote) && (is_int($rate) || is_float($rate))) {
+                $rates[$quote] = $rate;
+            }
+        }
 
-        return $seconds;
-    }
-
-    protected function resolveRateLimitStore(): RateLimitStore
-    {
-        /** @var string $name */
-        $name = config('forex.rate_limit.driver', 'array');
-
-        return new LaravelCacheStore(Cache::store($name));
-    }
-
-    protected function resolveLimits(): array
-    {
-        /** @var int $seconds */
-        $seconds = config('forex.rate_limit.every_seconds');
-
-        return [
-            Limit::allow(1)->everySeconds($seconds),
-        ];
-    }
-
-    public function latest(string $currency): array
-    {
-        // @phpstan-ignore-next-line
-        return $this->send(new LatestRequest($currency))->json('conversion_rates', []);
-    }
-
-    public function rates(CarbonInterface $date, string $currency): array
-    {
-        // @phpstan-ignore-next-line
-        return $this->send(new HistoryRequest($date, $currency))->json('conversion_rates', []);
+        return $rates;
     }
 }

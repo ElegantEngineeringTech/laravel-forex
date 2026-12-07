@@ -4,96 +4,66 @@ declare(strict_types=1);
 
 namespace Elegantly\Forex\Integrations\ExchangeRateApiFree;
 
+use BadMethodCallException;
 use Carbon\CarbonInterface;
-use Elegantly\Forex\ForexClient;
-use Elegantly\Forex\Integrations\ExchangeRateApiFree\Requests\LatestRequest;
-use Exception;
-use Illuminate\Support\Facades\Cache;
-use Saloon\CachePlugin\Contracts\Cacheable;
-use Saloon\CachePlugin\Contracts\Driver;
-use Saloon\CachePlugin\Drivers\LaravelCacheDriver;
-use Saloon\CachePlugin\Traits\HasCaching;
-use Saloon\Http\Connector;
-use Saloon\RateLimitPlugin\Contracts\RateLimitStore;
-use Saloon\RateLimitPlugin\Limit;
-use Saloon\RateLimitPlugin\Stores\LaravelCacheStore;
-use Saloon\RateLimitPlugin\Traits\HasRateLimits;
-use Saloon\Traits\Plugins\AlwaysThrowOnErrors;
+use Elegantly\Forex\Integrations\HttpForexClient;
+use Illuminate\Support\Facades\Config;
+use Override;
 
 /**
- * Free exchange rate values updated once a day
+ * Free exchange rate values updated once a day.
  *
  * @see https://www.exchangerate-api.com/docs/free
  */
-class ExchangeRateApiFreeConnector extends Connector implements Cacheable, ForexClient
+class ExchangeRateApiFreeConnector extends HttpForexClient
 {
-    use AlwaysThrowOnErrors;
-    use HasCaching;
-    use HasRateLimits;
+    public const string DEFAULT_BASE_URL = 'https://open.er-api.com/v6';
 
     public function __construct(
+        ?string $baseUrl = null,
         ?bool $cachingEnabled = null,
         ?bool $rateLimitingEnabled = null,
     ) {
-        $this->cachingEnabled = $cachingEnabled ?? (bool) config('forex.cache.enabled', true);
-        $this->rateLimitingEnabled = $rateLimitingEnabled ?? (bool) config('forex.rate_limit.enabled', false);
+        $configuredBaseUrl = Config::get('forex.clients.exchange-rate-api-free.base_url');
+
+        parent::__construct(
+            baseUrl: $baseUrl ?: $configuredBaseUrl ?: static::DEFAULT_BASE_URL,
+            cachingEnabled: $cachingEnabled,
+            rateLimitingEnabled: $rateLimitingEnabled,
+        );
     }
 
-    public function resolveBaseUrl(): string
+    #[Override]
+    protected function fetchLatest(string $currency): array
     {
-        return 'https://open.er-api.com/v6/';
+        return $this->parseRates(
+            $this->request()->get("latest/{$currency}")->json('rates')
+        );
     }
 
-    protected function defaultHeaders(): array
+    #[Override]
+    protected function fetchRates(CarbonInterface $date, string $currency): array
     {
-        return [
-            'Accept' => 'application/json',
-            'Content-Type' => 'application/json',
-        ];
+        throw new BadMethodCallException(static::class.' does not support historical data.');
     }
 
-    public function resolveCacheDriver(): Driver
+    /**
+     * @return array<string, int|float>
+     */
+    protected function parseRates(mixed $data): array
     {
-        /** @var string $name */
-        $name = config('forex.cache.driver', 'file');
+        if (! is_array($data)) {
+            return [];
+        }
 
-        return new LaravelCacheDriver(Cache::store($name));
-    }
+        $rates = [];
 
-    public function cacheExpiryInSeconds(): int
-    {
-        /** @var int $seconds */
-        $seconds = config('forex.cache.expiry_seconds', 86_400);
+        foreach ($data as $quote => $rate) {
+            if (is_string($quote) && (is_int($rate) || is_float($rate))) {
+                $rates[$quote] = $rate;
+            }
+        }
 
-        return $seconds;
-    }
-
-    protected function resolveRateLimitStore(): RateLimitStore
-    {
-        /** @var string $name */
-        $name = config('forex.rate_limit.driver', 'array');
-
-        return new LaravelCacheStore(Cache::store($name));
-    }
-
-    protected function resolveLimits(): array
-    {
-        /** @var int $seconds */
-        $seconds = config('forex.rate_limit.every_seconds');
-
-        return [
-            Limit::allow(1)->everySeconds($seconds),
-        ];
-    }
-
-    public function latest(string $currency): array
-    {
-        // @phpstan-ignore-next-line
-        return $this->send(new LatestRequest($currency))->json('rates', []);
-    }
-
-    public function rates(CarbonInterface $date, string $currency): array
-    {
-        throw new Exception(static::class.' does not support historical data.');
+        return $rates;
     }
 }

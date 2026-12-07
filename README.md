@@ -102,7 +102,14 @@ return [
 
     'clients' => [
         'exchange-rate-api' => [
+            'base_url' => env('EXCHANGE_RATE_API_BASE_URL'),
             'token' => env('EXCHANGE_RATE_API_TOKEN'),
+        ],
+        'exchange-rate-api-free' => [
+            'base_url' => env('EXCHANGE_RATE_API_FREE_BASE_URL'),
+        ],
+        'frankfurter' => [
+            'base_url' => env('FRANKFURTER_BASE_URL'),
         ],
     ],
 
@@ -307,7 +314,7 @@ Then set it as the active client:
 
 ## Caching & Rate Limiting
 
-The package caches responses and can rate-limit requests to reduce API calls and avoid hitting provider limits. The ExchangeRate-Api connectors use Saloon's cache and rate-limit plugins; `HttpForexClient` (used by `FrankfurterClient`) uses Laravel's cache and rate limiter directly.
+The package caches responses and can rate-limit requests to reduce API calls and avoid hitting provider limits. Built-in clients extend `HttpForexClient` and use Laravel's HTTP client, cache, and rate limiter directly.
 
 -   **Caching** is enabled by default and stores responses for the configured `expiry_seconds`.
 -   **Rate limiting** is disabled by default. Enable it to throttle requests to one per `every_seconds` interval.

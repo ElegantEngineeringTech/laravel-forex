@@ -26,8 +26,10 @@ class FrankfurterClient extends HttpForexClient
         ?bool $cachingEnabled = null,
         ?bool $rateLimitingEnabled = null,
     ) {
+        $configuredBaseUrl = Config::get('forex.clients.frankfurter.base_url');
+
         parent::__construct(
-            baseUrl: $baseUrl ?? (Config::string('forex.clients.frankfurter.base_url', static::DEFAULT_BASE_URL) ?: static::DEFAULT_BASE_URL),
+            baseUrl: $baseUrl ?: $configuredBaseUrl ?: static::DEFAULT_BASE_URL,
             cachingEnabled: $cachingEnabled,
             rateLimitingEnabled: $rateLimitingEnabled,
         );
