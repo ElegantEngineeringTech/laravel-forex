@@ -27,6 +27,7 @@ class ExchangeRateApiConnector extends HttpForexClient
         ?bool $cachingEnabled = null,
         ?bool $rateLimitingEnabled = null,
     ) {
+        /** @var ?string */
         $configuredBaseUrl = Config::get('forex.clients.exchange-rate-api.base_url');
 
         parent::__construct(
