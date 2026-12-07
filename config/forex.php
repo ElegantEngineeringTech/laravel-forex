@@ -32,6 +32,9 @@ return [
         'exchange-rate-api' => [
             'token' => env('EXCHANGE_RATE_API_TOKEN'),
         ],
+        'frankfurter' => [
+            'base_url' => env('FRANKFURTER_BASE_URL', 'https://api.frankfurter.dev/v2'),
+        ],
     ],
 
 ];

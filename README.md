@@ -50,7 +50,7 @@ By default, it uses the free tier from [exchangerate-api.com](https://www.exchan
 
 ## Requirements
 
--   PHP `^8.3`
+-   PHP `^8.4`
 -   Laravel `^13.0`
 
 ---
@@ -248,27 +248,54 @@ And add your token to `.env`:
 EXCHANGE_RATE_API_TOKEN=your-api-token
 ```
 
+### Frankfurter
+
+[Frankfurter](https://frankfurter.dev) is a free, open-source API that publishes reference rates from central banks and other official sources. It needs no API key and supports both latest and historical rates.
+
+-   `FrankfurterClient` — uses Laravel's HTTP client against the Frankfurter v2 API. A historical date that falls on a weekend or holiday returns the last published rate.
+
+To use it, update your config:
+
+```php
+use Elegantly\Forex\Integrations\Frankfurter\FrankfurterClient;
+
+'client' => FrankfurterClient::class,
+```
+
+Frankfurter can be self-hosted. To point the client at your own instance, set its base URL in `.env`:
+
+```bash
+FRANKFURTER_BASE_URL=https://frankfurter.example.com/v2
+```
+
 ### Custom Client
 
-Want to use a different provider? Implement the `ForexClient` interface:
+Want to use a different provider? Extend `HttpForexClient` to get Laravel's HTTP client, caching, and rate limiting out of the box:
 
 ```php
 use Carbon\CarbonInterface;
-use Elegantly\Forex\ForexClient;
+use Elegantly\Forex\Integrations\HttpForexClient;
 
-class MyCustomForexClient implements ForexClient
+class MyCustomForexClient extends HttpForexClient
 {
-    public function latest(string $currency): array
+    public function __construct()
     {
-        // Return an associative array of currency code => rate
+        parent::__construct('https://api.example.com/v1');
     }
 
-    public function rates(CarbonInterface $date, string $currency): array
+    protected function fetchLatest(string $currency): array
     {
-        // Return historical rates for the given date
+        return $this->request()->get("latest/{$currency}")->json('rates', []);
+    }
+
+    protected function fetchRates(CarbonInterface $date, string $currency): array
+    {
+        return $this->request()->get("rates/{$date->format('Y-m-d')}/{$currency}")->json('rates', []);
     }
 }
 ```
+
+Or implement the `ForexClient` interface directly if you don't need the built-in HTTP client.
 
 Then set it as the active client:
 
@@ -280,7 +307,7 @@ Then set it as the active client:
 
 ## Caching & Rate Limiting
 
-The package uses Saloon's cache and rate-limit plugins to reduce API calls and avoid hitting provider limits.
+The package caches responses and can rate-limit requests to reduce API calls and avoid hitting provider limits. The ExchangeRate-Api connectors use Saloon's cache and rate-limit plugins; `HttpForexClient` (used by `FrankfurterClient`) uses Laravel's cache and rate limiter directly.
 
 -   **Caching** is enabled by default and stores responses for the configured `expiry_seconds`.
 -   **Rate limiting** is disabled by default. Enable it to throttle requests to one per `every_seconds` interval.

@@ -16,7 +16,7 @@
         }
     ],
     "require": {
-        "php": "^8.3",
+        "php": "^8.4",
         "elegantly/laravel-money": "^4.0.0",
         "illuminate/contracts": "^13.0",
         "saloonphp/cache-plugin": "^3.0",
